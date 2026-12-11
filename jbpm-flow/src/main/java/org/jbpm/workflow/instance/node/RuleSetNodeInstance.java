@@ -383,8 +383,8 @@ public class RuleSetNodeInstance extends StateBasedNodeInstance implements Event
         for (Map.Entry<String, Object> entry : ruleSetNode.getParameters().entrySet()) {
             if (entry.getValue() instanceof String) {
 
-                Object value = resolveVariable(entry.getValue());
-                if (value != null) {
+                Object value = resolveParameter((String) entry.getValue());
+                if (value != null || ruleSetNode.isDMN()) {
                     replacements.put(entry.getKey(), value);
                 }
             }
@@ -395,6 +395,40 @@ public class RuleSetNodeInstance extends StateBasedNodeInstance implements Event
 
 
 
+
+    /**
+     * Resolves the value of a node parameter. A parameter that consists of a single expression and has no value
+     * resolves to null, rather than to the text of the expression.
+     */
+    private Object resolveParameter(String parameter) {
+        Matcher matcher = PatternConstants.PARAMETER_MATCHER.matcher(parameter);
+        if (!matcher.matches()) {
+            return resolveVariable(parameter);
+        }
+        String expression = matcher.group(1);
+        VariableScopeInstance variableScopeInstance = (VariableScopeInstance)
+                resolveContextInstance(VariableScope.VARIABLE_SCOPE, expression);
+        if (variableScopeInstance != null) {
+            return variableScopeInstance.getVariable(expression);
+        }
+        try {
+            return MVELSafeHelper.getEvaluator().eval(expression, new NodeInstanceResolverFactory(this));
+        } catch (Throwable t) {
+            if (isRootVariableNull(expression)) {
+                logger.debug("Expression {} has no value because its root variable is null", expression);
+            } else {
+                logger.error("Could not evaluate expression {}", expression, t);
+            }
+            return null;
+        }
+    }
+
+    private boolean isRootVariableNull(String expression) {
+        String root = expression.split("[^\\p{javaJavaIdentifierPart}]", 2)[0];
+        VariableScopeInstance variableScopeInstance = (VariableScopeInstance)
+                resolveContextInstance(VariableScope.VARIABLE_SCOPE, root);
+        return variableScopeInstance != null && variableScopeInstance.getVariable(root) == null;
+    }
 
     private Object resolveVariable(Object s) {
         if (isExpression(s)) {
